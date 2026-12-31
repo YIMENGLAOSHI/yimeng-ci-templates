@@ -1,0 +1,25 @@
+name: selftest-docker-publish
+# 目的：用一次真实触发验证模板 docker-publish.yml 的可复用调用路径
+# （此前模板只验证过 python-gate；docker-publish 路径从未被真实 tag/dispatch 跑过）
+#
+# 刻意放在本仓而不是去改 CDSI / vehicle-universal-ir：那两个仓打 tag 会触发
+# PyPI 发布（release.yml on: release），拿真实发布链做模板验证不合适。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "额外镜像标签（缺省用 branch 与 short sha）"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    uses: ./.github/workflows/docker-publish.yml
+    with:
+      image-name: yimeng-ci-templates-selftest
+      context: "./selftest"
+      dockerfile: "./selftest/Dockerfile"

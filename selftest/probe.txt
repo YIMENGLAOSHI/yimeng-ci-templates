@@ -1,0 +1,3 @@
+yimeng-ci-templates docker-publish selftest payload.
+This image exists only to prove the reusable workflow path works end to end:
+build -> push to ghcr.io -> imagetools readback of the manifest digest.
