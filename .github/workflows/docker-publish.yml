@@ -78,7 +78,14 @@ jobs:
         # push 成功而读回失败 —— 两处规则不一致正是这类缺陷的来源。
         run: |
           set -euo pipefail
-          IMAGE="${{ steps.meta.outputs.imagename }}:${{ steps.meta.outputs.version }}"
+          # 用真正被推送的那个 tag（metadata-action 的 tags 输出，已小写化），
+          # 不再自行拼 "名字:版本"——上一版用 imagename:version，而 v5 的
+          # imagename 输出为空，拼出 ":main" 直接 invalid reference format。
+          IMAGE=$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | sed -n '1p')
+          if [ -z "$IMAGE" ]; then
+            echo "::error::metadata-action 未输出任何 tag，无法读回校验"
+            exit 1
+          fi
           echo "读回目标 $IMAGE"
           DIGEST=$(docker buildx imagetools inspect "$IMAGE" \
             --format '{{json .Manifest.Digest}}')
