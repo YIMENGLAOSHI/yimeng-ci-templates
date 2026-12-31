@@ -72,10 +72,15 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: 读回校验（镜像必须真的存在，不许只看 push 退出码）
+        # 用 metadata-action 自己输出的规范化值，不在这里二次拼字符串：
+        # 首版用 ghcr.io/${{ github.repository_owner }}/... 直接拼，
+        # 真实触发时因 owner 大小写被拒（GHCR 要求全小写），
+        # push 成功而读回失败 —— 两处规则不一致正是这类缺陷的来源。
         run: |
           set -euo pipefail
-          DIGEST=$(docker buildx imagetools inspect \
-            "ghcr.io/${{ github.repository_owner }}/${{ inputs.image-name }}:${{ steps.meta.outputs.version }}" \
+          IMAGE="${{ steps.meta.outputs.imagename }}:${{ steps.meta.outputs.version }}"
+          echo "读回目标 $IMAGE"
+          DIGEST=$(docker buildx imagetools inspect "$IMAGE" \
             --format '{{json .Manifest.Digest}}')
           echo "manifest digest = $DIGEST"
           test -n "$DIGEST"
