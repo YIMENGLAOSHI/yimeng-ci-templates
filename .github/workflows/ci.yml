@@ -1,0 +1,21 @@
+name: ci
+# 模板仓自检：校验器本身判红即 CI 红。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 模板判据校验
+        run: python tools/validate_templates.py

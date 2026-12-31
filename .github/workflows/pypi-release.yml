@@ -1,0 +1,87 @@
+name: pypi-release
+# 可复用：PyPI 发布（Trusted Publishing，零长期 token）
+#
+# 修复证据（plan2 P0 病灶 3）：
+# 1) 本账号 2026-12-25 起 PyPI 出现过登录告警 —— 长期 API token 是暴露面，
+#    本模板只用 GitHub OIDC（Trusted Publishing），仓库侧不保存任何 PyPI 凭据。
+# 2) Windows 上打出的 sdist 曾带 PAX 全局头 / 非确定 mtime，导致上传被拒
+#    （drive-gate-rav4 v0.3.1 release 失败）。本模板固定在 ubuntu 构建，
+#    用 SOURCE_DATE_EPOCH 归一化，并强制检查产物里不得有 pax_global_header。
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        required: false
+        default: "3.12"
+        type: string
+      build-cmd:
+        description: "构建命令，默认 python -m build"
+        required: false
+        default: "python -m build"
+        type: string
+      dist-glob:
+        required: false
+        default: "dist/*"
+        type: string
+      publish-now:
+        description: "手动触发（非 release）时是否也发布；默认只构建不发布"
+        required: false
+        default: "false"
+        type: string
+    secrets: {}
+
+permissions:
+  contents: read
+  id-token: write   # Trusted Publishing 必需
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: SOURCE_DATE_EPOCH = 最近提交时间（可复现构建）
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: 安装构建链
+        run: python -m pip install --quiet --upgrade pip build twine
+
+      - name: 构建 sdist + wheel
+        run: ${{ inputs.build-cmd }}
+
+      - name: PAX / 确定性检查
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import glob, tarfile, sys, pathlib
+          sdists = [p for p in glob.glob("dist/*.tar.gz")]
+          if not sdists:
+              print("无 sdist 产物"); sys.exit(1)
+          for p in sdists:
+              with tarfile.open(p) as tf:
+                  names = tf.getnames()
+              if any(n == "pax_global_header" for n in names):
+                  print("%s 含 pax_global_header（PAX 全局头），PyPI 侧曾因此拒收" % p)
+                  sys.exit(1)
+              print("%s 成员 %d 个，无 PAX 全局头" % (p, len(names)))
+          for p in glob.glob("dist/*"):
+              print("%-40s %10d B  sha256=%s" % (
+                  p, pathlib.Path(p).stat().st_size,
+                  __import__("hashlib").sha256(pathlib.Path(p).read_bytes()).hexdigest()[:16]))
+          PY
+
+      - name: 元数据自检（twine check）
+        run: python -m twine check dist/*
+
+      - name: 发布到 PyPI（Trusted Publishing，无 token）
+        if: github.event_name == 'release' || inputs.publish-now == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          attestations: true

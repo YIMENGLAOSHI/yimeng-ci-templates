@@ -1,0 +1,83 @@
+name: windows-determinism
+# 可复用：Windows 双构建逐位一致性检查
+#
+# 修复证据（plan2 P0 病灶 4）：conformance-kit 在 windows-latest 3.12 连续失败、
+# 产物哈希不稳定（12-28 记录）。本模板在同一 runner 上连续构建两次、
+# sha256 逐一对比，任何一位漂移都判红 —— 把"确定性"从口头要求变成可断言门禁。
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        required: false
+        default: "3.12"
+        type: string
+      build-cmd:
+        required: false
+        default: "python -m build --sdist --wheel"
+        type: string
+      dist-glob:
+        required: false
+        default: "dist/*"
+        type: string
+    secrets: {}
+
+permissions:
+  contents: read
+
+jobs:
+  determinism:
+    runs-on: windows-latest
+    env:
+      SOURCE_DATE_EPOCH: "1700000000"   # 固定时间戳，隔离墙钟影响
+      PYTHONHASHSEED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 强制 LF / 关闭 autocrlf（Windows 首要漂移源）
+        run: git config core.autocrlf false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: 安装构建链
+        run: python -m pip install --quiet --upgrade pip build
+
+      - name: 第一次构建 → manifest1.txt
+        run: |
+          if (Test-Path dist) { Remove-Item -Recurse -Force dist }
+          ${{ inputs.build-cmd }}
+          $h = @{}
+          Get-ChildItem dist | ForEach-Object {
+            $h[$_.Name] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+          }
+          $h.GetEnumerator() | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f $_.Value, $_.Name
+          } | Out-File -Encoding ascii manifest1.txt
+
+      - name: 第二次构建 → manifest2.txt
+        run: |
+          if (Test-Path dist) { Remove-Item -Recurse -Force dist }
+          ${{ inputs.build-cmd }}
+          $h = @{}
+          Get-ChildItem dist | ForEach-Object {
+            $h[$_.Name] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+          }
+          $h.GetEnumerator() | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f $_.Value, $_.Name
+          } | Out-File -Encoding ascii manifest2.txt
+
+      - name: 逐位对比（不允许任何漂移）
+        shell: pwsh
+        run: |
+          $a = Get-Content manifest1.txt
+          $b = Get-Content manifest2.txt
+          $diff = Compare-Object $a $b
+          if ($diff) {
+            Write-Host "两次构建产物不一致："
+            $diff | Format-Table -AutoSize | Out-String | Write-Host
+            exit 1
+          }
+          Write-Host "两次构建逐位一致："
+          $a | Write-Host
