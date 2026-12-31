@@ -13,8 +13,12 @@ on:
         default: ""
         type: string
 
+# 关键：GitHub 不允许被调用的可复用工作流取得比调用方更多的权限。
+# docker-publish.yml 需要 packages: write，所以调用方必须同时授予两项，
+# 否则 run 直接以 startup_failure 结束且不产生任何 job（实测踩过）。
 permissions:
   contents: read
+  packages: write
 
 jobs:
   publish:

@@ -46,6 +46,20 @@ jobs:
     uses: YIMENGLAOSHI/yimeng-ci-templates/.github/workflows/windows-determinism.yml@main
 ```
 
+### 调用方权限必须覆盖被调用方（实测坑）
+
+被调用的可复用工作流**不能取得比调用方更多的权限**，否则 run 以 `startup_failure`
+结束、不产生任何 job，且 API 不返回注释。调用 `docker-publish.yml`（需
+`packages: write`）时，调用方必须自己声明：
+
+```yaml
+permissions:
+  contents: read
+  packages: write
+```
+
+`pypi-release.yml` 同理，需要 `id-token: write`。
+
 ## 模板自检
 
 `tools/validate_templates.py` 零依赖，六条判据（format 占位符 / 未声明 input 引用 /
